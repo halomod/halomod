@@ -465,14 +465,11 @@ class Tinker05(Zehavi05):
 
     def _satellite_occupation(self, m):
         """Amplitude of satellite tracer at mass M."""
-        out = np.zeros_like(m, dtype=float)
-        # There are no satellites at or below M_min. The exponential must not be evaluated
-        # there, since it overflows just below M_min.
-        mask = m > 10 ** self.params["M_min"]
-        out[mask] = np.exp(
-            -(10 ** self.params["M_cut"]) / (m[mask] - 10 ** self.params["M_min"])
-        ) * (m[mask] / 10 ** self.params["M_1"])
-        return out
+        # There are no satellites at or below M_min, where the exponent is -inf.
+        with np.errstate(divide="ignore"):
+            return np.exp(
+                -(10 ** self.params["M_cut"]) / np.maximum(m - 10 ** self.params["M_min"], 0)
+            ) * (m / 10 ** self.params["M_1"])
 
 
 class Zehavi05WithMax(Zehavi05):

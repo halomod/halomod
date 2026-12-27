@@ -814,6 +814,15 @@ def test_tracer_density_sets_m_min(hod_model, ng):
     np.testing.assert_allclose(hm2.hod_params["M_min"], hm.hod_params["M_min"], atol=1e-4)
 
 
+@pytest.mark.filterwarnings("error:divide by zero encountered in log")
+@pytest.mark.parametrize("hod_model", ["Zehavi05", "Zheng05", "Tinker05"])
+def test_tracer_density_at_high_redshift(hod_model):
+    """The density vanishes for the largest M_min, which must not break the solver."""
+    kw = {**FAST_KW, "dlog10m": 0.01, "hod_model": hod_model, "hod_params": {"central": True}}
+    hm = TracerHaloModel(**kw, z=8, tracer_density=1e-4)
+    np.testing.assert_allclose(hm.mean_tracer_den, 1e-4, rtol=2e-2)
+
+
 def test_tracer_density_counts_satellites_below_m_min():
     """Without the central condition, satellites below M_min count towards the density."""
     kw = {**FAST_KW, "dlog10m": 0.01, "hod_model": "Zheng05", "hod_params": {"M_1": 14.0}}
@@ -838,3 +847,4 @@ def test_tinker05_hod_finite_just_below_m_min():
     np.testing.assert_array_equal(hod.satellite_occupation(m)[:3], 0)
     assert np.all(np.isfinite(hod.satellite_occupation(m)))
     assert hod.satellite_occupation(m)[-1] > 1
+    assert hod.satellite_occupation(1e14) == hod.satellite_occupation(m)[-1]

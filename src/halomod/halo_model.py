@@ -1914,9 +1914,10 @@ class TracerHaloModel(DMHaloModel):
 
         def ln_density_ratio(mmin: float) -> float:
             c.update(hod_params={"M_min": mmin})
-            return np.log(c.mean_tracer_den / ng)
+            # The integral of a vanishing density can be zero or slightly negative.
+            return np.log(max(c.mean_tracer_den, np.finfo(float).tiny) / ng)
 
-        # The density decreases as M_min increases. Leave a few masses above the upper
+        # The density does not increase with M_min. Leave a few masses above the upper
         # limit, since the HOD must not mask out all of them.
         lo, hi = self.Mmin, np.log10(c.m[-5])
         ratio_lo, ratio_hi = ln_density_ratio(lo), ln_density_ratio(hi)
@@ -1930,9 +1931,10 @@ class TracerHaloModel(DMHaloModel):
         if ratio_hi > 0:
             raise NGException(
                 f"User input required density of {ng}, but the density does not go below "
-                f"{ng * np.exp(ratio_hi)} for any M_min, because satellites also occupy "
-                "haloes below M_min. Consider requiring a central in haloes with satellites "
-                "(hod_params={'central': True}), or changing the satellite parameters."
+                f"{ng * np.exp(ratio_hi)} for any M_min up to Mmax. If satellites also occupy "
+                "haloes below M_min, consider requiring a central in haloes with satellites "
+                "(hod_params={'central': True}) or changing the satellite parameters. Otherwise, "
+                "consider increasing Mmax, or a HOD whose density depends on M_min."
             )
 
         return brentq(ln_density_ratio, lo, hi, xtol=1e-6)
