@@ -1906,9 +1906,14 @@ class TracerHaloModel(DMHaloModel):
 
         Raises
         ------
+        ValueError
+            If the density is not positive.
         NGException
             If no ``M_min`` in the mass range of the model gives this density.
         """
+        if not ng > 0:
+            raise ValueError(f"tracer_density must be positive, got {ng}.")
+
         _ = self.power  # This just makes sure the power is gotten and copied
         c = self.clone(hod_params={"M_min": self.Mmin}, dlog10m=0.01)
 

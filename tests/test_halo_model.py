@@ -823,6 +823,12 @@ def test_tracer_density_at_high_redshift(hod_model):
     np.testing.assert_allclose(hm.mean_tracer_den, 1e-4, rtol=2e-2)
 
 
+@pytest.mark.parametrize("ng", [0, -1e-3])
+def test_tracer_density_not_positive(ng):
+    with pytest.raises(ValueError, match="tracer_density must be positive"):
+        TracerHaloModel(**FAST_KW, tracer_density=ng)
+
+
 def test_tracer_density_counts_satellites_below_m_min():
     """Without the central condition, satellites below M_min count towards the density."""
     kw = {**FAST_KW, "dlog10m": 0.01, "hod_model": "Zheng05", "hod_params": {"M_1": 14.0}}
