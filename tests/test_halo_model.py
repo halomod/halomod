@@ -10,7 +10,8 @@ from hmf.halos.mass_definitions import MassDefinition
 from halomod import DMHaloModel, TracerHaloModel
 from halomod.bias import Bias
 from halomod.concentration import CMRelation
-from halomod.hod import HOD
+from halomod.halo_model import NGException
+from halomod.hod import HOD, Tinker05
 from halomod.profiles import Profile
 
 
@@ -796,3 +797,60 @@ def test_colossus_cosmo_growth_factor_agrees_with_hmf():
     np.testing.assert_allclose(d_colossus, hm.growth_factor, rtol=5e-3)
     # Sanity: growth at z=1 is suppressed relative to z=0, but not absurdly.
     assert 0.5 < d_colossus < 1.0
+
+
+@pytest.mark.parametrize("ng", [1e-2, 1e-3])
+@pytest.mark.parametrize("hod_model", ["Zehavi05", "Zheng05", "Contreras13", "Tinker05"])
+def test_tracer_density_sets_m_min(hod_model, ng):
+    """The mean tracer density must be the one requested through tracer_density."""
+    kw = {**FAST_KW, "dlog10m": 0.01, "hod_model": hod_model, "hod_params": {"central": True}}
+    hm = TracerHaloModel(**kw, tracer_density=ng)
+    # The integral over a sharp cut is only accurate to a fraction of a mass bin.
+    np.testing.assert_allclose(hm.mean_tracer_den, ng, rtol=5e-3)
+
+    # Updating the density gives the same M_min as constructing with it.
+    hm2 = TracerHaloModel(**kw, tracer_density=2 * ng)
+    hm2.update(tracer_density=ng)
+    np.testing.assert_allclose(hm2.hod_params["M_min"], hm.hod_params["M_min"], atol=1e-4)
+
+
+@pytest.mark.filterwarnings("error:divide by zero encountered in log")
+@pytest.mark.parametrize("hod_model", ["Zehavi05", "Zheng05", "Tinker05"])
+def test_tracer_density_at_high_redshift(hod_model):
+    """The density vanishes for the largest M_min, which must not break the solver."""
+    kw = {**FAST_KW, "dlog10m": 0.01, "hod_model": hod_model, "hod_params": {"central": True}}
+    hm = TracerHaloModel(**kw, z=8, tracer_density=1e-4)
+    np.testing.assert_allclose(hm.mean_tracer_den, 1e-4, rtol=2e-2)
+
+
+@pytest.mark.parametrize("ng", [0, -1e-3])
+def test_tracer_density_not_positive(ng):
+    with pytest.raises(ValueError, match="tracer_density must be positive"):
+        TracerHaloModel(**FAST_KW, tracer_density=ng)
+
+
+def test_tracer_density_counts_satellites_below_m_min():
+    """Without the central condition, satellites below M_min count towards the density."""
+    kw = {**FAST_KW, "dlog10m": 0.01, "hod_model": "Zheng05", "hod_params": {"M_1": 14.0}}
+    hm = TracerHaloModel(**kw, tracer_density=1e-3)
+    np.testing.assert_allclose(hm.mean_tracer_den, 1e-3, rtol=1e-3)
+
+
+def test_tracer_density_out_of_range():
+    """Densities that no M_min can give raise an informative error."""
+    with pytest.raises(NGException, match="Maximum mean galaxy density exceeded"):
+        TracerHaloModel(**FAST_KW, Mmin=11, hod_model="Zheng05", tracer_density=1.0)
+
+    # The satellites alone are denser than this.
+    with pytest.raises(NGException, match="does not go below"):
+        TracerHaloModel(**FAST_KW, hod_model="Zheng05", tracer_density=1e-5)
+
+
+def test_tinker05_hod_finite_just_below_m_min():
+    """The satellite occupation vanishes (rather than being NaN) just below M_min."""
+    m = 10 ** np.array([11.0, 11.9999, 12.0, 12.0001, 14.0])
+    hod = Tinker05(M_min=12.0)
+    np.testing.assert_array_equal(hod.satellite_occupation(m)[:3], 0)
+    assert np.all(np.isfinite(hod.satellite_occupation(m)))
+    assert hod.satellite_occupation(m)[-1] > 1
+    assert hod.satellite_occupation(1e14) == hod.satellite_occupation(m)[-1]
