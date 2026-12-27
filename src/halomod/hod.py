@@ -468,7 +468,7 @@ class Tinker05(Zehavi05):
         # There are no satellites at or below M_min, where the exponent is -inf.
         with np.errstate(divide="ignore"):
             return np.exp(
-                -(10 ** self.params["M_cut"]) / np.maximum(m - 10 ** self.params["M_min"], 0)
+                -(10 ** self.params["M_cut"]) / np.maximum(m - 10.0 ** self.params["M_min"], 0)
             ) * (m / 10 ** self.params["M_1"])
 
 
