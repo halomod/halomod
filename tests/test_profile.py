@@ -189,3 +189,19 @@ def test_eta(thm, thmnum):
     attnum = thmnum.halo_profile._rs_from_m
     att = thm.halo_profile._rs_from_m
     assert np.allclose(att(m), attnum(m) * np.sqrt(thmnum.nu_fn(m)), rtol=1e-2)
+
+
+def test_einasto_interpolated_u_matches_numerical():
+    """The interpolated FT must use the right concentration for each (k, m) pair."""
+    k = np.array([0.01, 0.1, 1.0, 5.0, 10.0])
+    m = np.logspace(11, 15, 4)
+
+    interp = pf.Einasto(bullock).u(k, m)
+    numerical = pf.Einasto(bullock, use_interp=False).u(k, m)
+
+    assert interp.shape == (len(k), len(m))
+    np.testing.assert_allclose(interp, numerical, rtol=5e-3)
+
+    # Each mass must give the same as when it is evaluated alone.
+    for i, mm in enumerate(m):
+        np.testing.assert_allclose(interp[:, i], pf.Einasto(bullock).u(k, mm), rtol=1e-10)
