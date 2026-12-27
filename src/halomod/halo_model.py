@@ -25,7 +25,7 @@ from hmf._internals import get_mdl
 from hmf.density_field import transfer_models as tm
 from hmf.density_field.filters import TopHat
 from scipy.interpolate import InterpolatedUnivariateSpline as spline
-from scipy.optimize import minimize
+from scipy.optimize import brentq
 
 # import hmf.tools as ht
 from . import _references, tools
@@ -1890,50 +1890,52 @@ class TracerHaloModel(DMHaloModel):
     # ===========================================================================
     # Other utilities
     # ===========================================================================
-    def _find_m_min(self, ng):
+    def _find_m_min(self, ng: float) -> float:
         """
-        Calculate the minimum mass of a halo to contain a (central) galaxy
-        based on a known mean galaxy density.
+        Calculate the ``M_min`` of the HOD that yields a given mean tracer density.
+
+        Parameters
+        ----------
+        ng : float
+            The desired mean density of the tracer, i.e. of :attr:`mean_tracer_den`.
+
+        Returns
+        -------
+        float
+            The log10 of the minimum halo mass.
+
+        Raises
+        ------
+        NGException
+            If no ``M_min`` in the mass range of the model gives this density.
         """
         _ = self.power  # This just makes sure the power is gotten and copied
         c = self.clone(hod_params={"M_min": self.Mmin}, dlog10m=0.01)
 
-        integrand = c.m[c._tm] * c.dndm[c._tm] * c.total_occupation[c._tm]
+        def ln_density_ratio(mmin: float) -> float:
+            c.update(hod_params={"M_min": mmin})
+            return np.log(c.mean_tracer_den / ng)
 
-        density_message = (
-            f"Maximum mean galaxy density exceeded. User input required density of {ng}, "
-            "but maximum density (with HOD M_min == DM Mmin) is {}. "
-            "Consider decreasing Mmin,or checking tracer_density."
-        )
-        if self.hod.sharp_cut:
-            integral = intg.cumtrapz(integrand[::-1], dx=np.log(c.m[1] / c.m[0]))
+        # The density decreases as M_min increases. Leave a few masses above the upper
+        # limit, since the HOD must not mask out all of them.
+        lo, hi = self.Mmin, np.log10(c.m[-5])
+        ratio_lo, ratio_hi = ln_density_ratio(lo), ln_density_ratio(hi)
 
-            if integral[-1] < ng:
-                raise NGException(density_message.format(integral[-1]))
+        if ratio_lo < 0:
+            raise NGException(
+                f"Maximum mean galaxy density exceeded. User input required density of {ng}, "
+                f"but maximum density (with HOD M_min == DM Mmin) is {ng * np.exp(ratio_lo)}. "
+                "Consider decreasing Mmin, or checking tracer_density."
+            )
+        if ratio_hi > 0:
+            raise NGException(
+                f"User input required density of {ng}, but the density does not go below "
+                f"{ng * np.exp(ratio_hi)} for any M_min, because satellites also occupy "
+                "haloes below M_min. Consider requiring a central in haloes with satellites "
+                "(hod_params={'central': True}), or changing the satellite parameters."
+            )
 
-            ind = np.where(integral > ng)[0][0]
-
-            m = c.m[c._tm][::-1][1:][max(ind - 4, 0) : min(ind + 4, len(c.m))]
-            integral = integral[max(ind - 4, 0) : min(ind + 4, len(c.m))]
-
-            spline_int = spline(np.log(integral), np.log(m), k=3)
-            mmin = spline_int(np.log(ng)) / np.log(10)
-        else:
-            # Anything else requires us to do some optimization unfortunately.
-            integral = intg.simpson(integrand, dx=np.log(c.m[1] / c.m[0]))
-            if integral < ng:
-                raise NGException(density_message.format(integral))
-
-            def model(mmin):
-                c.update(hod_params={"M_min": mmin})
-                integrand = c.m[c._tm] * c.dndm[c._tm] * c.total_occupation[c._tm]
-                integral = intg.simpson(integrand, dx=np.log(c.m[1] / c.m[0]))
-                return abs(integral - ng)
-
-            res = minimize(model, 12.0, tol=1e-3, method="Nelder-Mead", options={"maxiter": 200})
-            mmin = res.x[0]
-
-        return mmin
+        return brentq(ln_density_ratio, lo, hi, xtol=1e-6)
 
 
 # For compatibility
