@@ -1033,13 +1033,14 @@ class Einasto(Profile):
             if np.isscalar(K):
                 K = np.atleast_2d(K)
             if K.ndim < 2:
-                # should be len(rs) x len(k)
+                # should be len(k) x len(rs)
                 K = np.atleast_2d(K).T if len(K) != len(c) else np.atleast_2d(K)
 
             pk[pk <= 0] = 1e-8
 
             spl = RectBivariateSpline(np.log(_k), np.log(_c), np.log(pk))
-            cc = np.repeat(c, K.shape[0])
+            # c varies along the last axis of K, which is the fastest in the flattened K.
+            cc = np.tile(c, K.shape[0])
             return np.exp(self._reduce(spl.ev(np.log(K.flatten()), np.log(cc)).reshape(K.shape)))
         else:  # Numerical version.
             return super()._p(K, c)
